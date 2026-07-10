@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Random Matrix Switching Simulation</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 1rem; color: #1f2937; line-height: 1.5; }
+        h1 { color: #111827; margin-bottom: 0.5rem; }
+        .controls { background: #f3f4f6; padding: 1rem 1.5rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; }
+        .input-group { display: flex; flex-direction: column; }
+        .input-group label { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.2rem; }
+        input { padding: 0.4rem; border: 1px solid #d1d5db; border-radius: 4px; width: 100px; font-size: 1rem; }
+        button { padding: 0.6rem 1.2rem; background: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 1rem; transition: background 0.2s; }
+        button:hover { background: #1d4ed8; }
+        .stats { font-size: 1.1rem; padding: 1rem 1.5rem; background: #dbeafe; border-radius: 8px; margin-bottom: 2rem; color: #1e40af; border: 1px solid #bfdbfe; }
+        .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+        .chart-container { position: relative; height: 350px; width: 100%; }
+        @media (max-width: 768px) { .charts { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+    <h1>Matrix Switching Paradox</h1>
+    <p>Both matrices (A and B) are scaled to have a spectral radius strictly less than 1 (a "losing" state). We test if their combination results in exponential growth.</p>
+
+    <div class="controls">
+        <div class="input-group">
+            <label for="rho">Losing Spectral Radius (&rho;)</label>
+            <input type="number" id="rho" value="0.95" step="0.01" max="0.99" min="0.1">
+        </div>
+        <div class="input-group">
+            <label for="ensemble">Ensemble Size (Pairs)</label>
+            <input type="number" id="ensemble" value="2000" step="100">
+        </div>
+        <button onclick="runSimulation()">Run Simulation</button>
+    </div>
+
+    <div id="results" class="stats" style="display: none;"></div>
+
+    <div class="charts">
+        <div class="chart-container">
+            <canvas id="histChart"></canvas>
+        </div>
+        <div class="chart-container">
+            <canvas id="trajChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let histChartInstance = null;
+        let trajChartInstance = null;
+
+        // Box-Muller transform for normal distribution
+        function randn() {
+            let u = 1 - Math.random(); 
+            let v = Math.random();
+            return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+        }
+
+        function randomMatrix() {
+            return [randn(), randn(), randn(), randn()];
+        }
+
+        function getSpectralRadius(m) {
+            let tr = m[0] + m[3];
+            let det = m[0]*m[3] - m[1]*m[2];
+            let delta = tr*tr - 4*det;
+            if (delta >= 0) {
+                return Math.max(Math.abs((tr + Math.sqrt(delta))/2), Math.abs((tr - Math.sqrt(delta))/2));
+            } else {
+                return Math.sqrt(det);
+            }
+        }
+
+        function scaleMatrix(m, targetRho) {
+            let r = getSpectralRadius(m);
+            if (r === 0) return [0,0,0,0];
+            let scale = targetRho / r;
+            return m.map(x => x * scale);
+        }
+
+        function multiply(a, b) {
+            return [
+                a[0]*b[0] + a[1]*b[2], a[0]*b[1] + a[1]*b[3],
+                a[2]*b[0] + a[3]*b[2], a[2]*b[1] + a[3]*b[3]
+            ];
+        }
+
+        function multiplyVec(m, v) {
+            return [
+                m[0]*v[0] + m[1]*v[1],
+                m[2]*v[0] + m[3]*v[1]
+            ];
+        }
+
+        function normalizeVector(v) {
+            let norm = Math.sqrt(v[0]*v[0] + v[1]*v[1]);
+            if(norm === 0) return { vec: [0,0], norm: 0 };
+            return { vec: [v[0]/norm, v[1]/norm], norm: norm };
+        }
+
+        function runSimulation() {
+            const rho = parseFloat(document.getElementById('rho').value);
+            const ensembleSize = parseInt(document.getElementById('ensemble').value);
+            
+            let altSurvivors = 0;
+            let randSurvivors = 0;
+            let altGrowthRates = [];
+            let winningPair = null;
+
+            for (let i = 0; i < ensembleSize; i++) {
+                let A = scaleMatrix(randomMatrix(), rho);
+                let B = scaleMatrix(randomMatrix(), rho);
+                
+                // 1. Strict Alternating (AB)
+                let AB = multiply(A, B);
+                let altGrowth = Math.sqrt(getSpectralRadius(AB)); // Effective per-step growth
+                altGrowthRates.push(altGrowth);
+                
+                if (altGrowth > 1) {
+                    altSurvivors++;
+                    if (!winningPair) winningPair = { A, B }; // Save first winner for plotting
+                }
+
+                // 2. Random Switching (Lyapunov Exponent)
+                let v = [1, 0];
+                let logNormSum = 0;
+                let steps = 150;
+                for (let k = 0; k < steps; k++) {
+                    let M = Math.random() < 0.5 ? A : B;
+                    v = multiplyVec(M, v);
+                    let res = normalizeVector(v);
+                    v = res.vec;
+                    logNormSum += Math.log(res.norm);
+                }
+                if ((logNormSum / steps) > 0) randSurvivors++;
+            }
+
+            updateUI(ensembleSize, altSurvivors, randSurvivors);
+            drawHistogram(altGrowthRates);
+            
+            if (winningPair) {
+                drawTrajectory(winningPair.A, winningPair.B);
+            }
+        }
+
+        function updateUI(total, alt, rand) {
+            const resDiv = document.getElementById('results');
+            resDiv.style.display = 'block';
+            resDiv.innerHTML = `
+                <strong>Out of ${total} random matrix pairs:</strong><br>
+                &bull; <strong>${alt}</strong> (${((alt/total)*100).toFixed(1)}%) survived via strict alternation.<br>
+                &bull; <strong>${rand}</strong> (${((rand/total)*100).toFixed(1)}%) survived via random switching.
+            `;
+        }
+
+        function drawHistogram(rates) {
+            let bins = new Array(20).fill(0);
+            let binSize = 0.1;
+            rates.forEach(r => {
+                let idx = Math.floor(r / binSize);
+                if (idx >= 20) idx = 19;
+                bins[idx]++;
+            });
+
+            let labels = Array.from({length: 20}, (_, i) => (i*binSize).toFixed(1));
+
+            if (histChartInstance) histChartInstance.destroy();
+            const ctx = document.getElementById('histChart').getContext('2d');
+            histChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Distribution of Alternating Growth Rates',
+                        data: bins,
+                        backgroundColor: bins.map((_, i) => i * binSize >= 1.0 ? 'rgba(34, 197, 94, 0.6)' : 'rgba(239, 68, 68, 0.6)'),
+                        borderColor: bins.map((_, i) => i * binSize >= 1.0 ? 'rgb(21, 128, 61)' : 'rgb(185, 28, 28)'),
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: 'Ensemble Outcomes (Green = Survived)' } },
+                    scales: { x: { title: { display: true, text: 'Effective Spectral Radius' } }, y: { title: { display: true, text: 'Frequency' } } }
+                }
+            });
+        }
+
+        function drawTrajectory(A, B) {
+            let trajA = [1], trajB = [1], trajAlt = [1];
+            let vA = [1, 1], vB = [1, 1], vAlt = [1, 1];
+            
+            for(let k = 1; k <= 30; k++) {
+                vA = multiplyVec(A, vA);
+                vB = multiplyVec(B, vB);
+                vAlt = multiplyVec(k % 2 === 1 ? B : A, vAlt); 
+                
+                trajA.push(Math.sqrt(vA[0]*vA[0] + vA[1]*vA[1]));
+                trajB.push(Math.sqrt(vB[0]*vB[0] + vB[1]*vB[1]));
+                trajAlt.push(Math.sqrt(vAlt[0]*vAlt[0] + vAlt[1]*vAlt[1]));
+            }
+
+            let labels = Array.from({length: 31}, (_, i) => i);
+
+            if (trajChartInstance) trajChartInstance.destroy();
+            const ctx = document.getElementById('trajChart').getContext('2d');
+            trajChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Env A Only (Dies)', data: trajA, borderColor: '#ef4444', borderWidth: 2, pointRadius: 0 },
+                        { label: 'Env B Only (Dies)', data: trajB, borderColor: '#f59e0b', borderWidth: 2, pointRadius: 0 },
+                        { label: 'Alternating A & B (Survives!)', data: trajAlt, borderColor: '#22c55e', borderWidth: 3, pointRadius: 2 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { title: { display: true, text: 'Time Series of a Surviving Pair' } },
+                    scales: { y: { type: 'logarithmic', title: { display: true, text: 'Population Norm (Log Scale)' } }, x: { title: { display: true, text: 'Time Steps' } } }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
