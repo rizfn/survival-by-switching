@@ -283,13 +283,46 @@ mostly the coupling artifact; Model B, with no knobs, gives a step at three spec
 line, with the *size* of the gain shrinking slowly as dimensions are added. So dimension switches the
 effect on and does not amplify it.
 
+---
+
+# The minimal example: [`minimal_ecosystem.md`](minimal_ecosystem.md)
+
+Both scans above are statistics over random systems. The companion note builds the smallest
+*single* system that shows the effect, with three genuine populations — one resource, the resident
+consumer that controls it, and an invading consumer whose activity tracks the environment:
+
+$$\dot x = x(r_E-x-y-z),\qquad \dot y=y(x-m),\qquad \dot z=z(c_Ex-d_E)$$
+
+Everything is exact. The resident's own equation forces $\langle x\rangle=m$ on any cycle; both
+environments share the resource equilibrium $x^\star=m$, so *every* duty cycle of infinitely fast
+switching gives the invader exactly $-\delta$; and the entire finite-rate gain is the
+environment–resource covariance, $\lambda=\kappa\,\mathrm{Cov}(\sigma,x)-\delta$. Linearising turns
+the residents into a damped oscillator kicked once per switch, whose resonance gives the optimal
+period $T^\star=2\pi/\sqrt{m(1-m)}$ and the closed-form rescue condition
+$\delta<8\kappa\varepsilon/\pi^2$.
+
+It supersedes `scripts/minimal_3species.py`, which is exactly its small-$\varepsilon$ linearisation
+(same $\mathrm{Im}[\tanh u/2u]$), but with abundances that could go negative.
+
+## Variant: [`minimal_ecosystem_signflip.md`](minimal_ecosystem_signflip.md)
+
+**A two-sided invader.** Let the coupling flip sign instead of merely changing strength,
+$\dot z = z[\sigma_E(x-m)-\delta]$ with $\sigma_E=\pm1$: the resource is food in environment 1 and a
+competitor in environment 2. This *removes* a parameter, gives the invader two winning windows
+$x>m+\delta$ and $x<m-\delta$ straddling the level the resident pins, doubles the threshold to
+$\delta<8\varepsilon/\pi^2$, and leaves $(T^\star,p^\star)$ unchanged — the optimal protocol belongs
+to the resident pair, not the invader.
+
 # Files
 
 ```
-scripts/simulate_dimscan.cpp    Model A, the Lotka-Volterra scan
-scripts/plot_dimscan.py         Model A figure and tables
-scripts/clean_dimscan.py        Model B, the scale-free scan
-scripts/plot_clean.py           Model B figure and tables
+scripts/simulate_dimscan.cpp        Model A, the Lotka-Volterra scan
+scripts/plot_dimscan.py             Model A figure and tables
+scripts/clean_dimscan.py            Model B, the scale-free scan
+scripts/plot_clean.py               Model B figure and tables
+scripts/minimal_ecosystem.py        the minimal three-species example + all checks
+scripts/minimal_ecosystem_signflip.py   the two-sided variant
+scripts/minimal_3species.py         the linear ancestor (superseded)
 ```
 
 ```bash
@@ -303,6 +336,10 @@ python scripts/plot_dimscan.py
 # args: n_max n_systems delta   (delta cancels; any value gives the same answer)
 python scripts/clean_dimscan.py 24 300 0.1
 python scripts/plot_clean.py
+
+# the minimal example and its variant: each prints every verification
+python scripts/minimal_ecosystem.py
+python scripts/minimal_ecosystem_signflip.py
 ```
 
 The theory this tests is in [../../general/math/higher_dimensions.md](../../general/math/higher_dimensions.md).
