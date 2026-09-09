@@ -375,11 +375,15 @@ def append_draws(tag, N, ndraw, npos=0, nloser=0, nkept=0):
 
 
 # ══════════════════════════════════════════════════════════════ the sweeps
-def run_communities(target, nmax, deadline, block=200000, want=600):
+def run_communities(target, nmax, deadline, block=200000, want=600,
+                    slice_s=150.0):
     """Round-robin over N so every dimension grows together.
 
-    Each visit screens draws in blocks until it has `want` candidates (or the
-    block budget runs out), then evaluates them in one balanced parallel pass.
+    Each visit screens draws in blocks until it has `want` candidates or its
+    time slice expires, then evaluates them in one balanced parallel pass.  The
+    slice is what lets large N work: coexistence gets rarer roughly
+    geometrically (about x0.68 per species added), so the number of draws
+    needed grows fast, and a fixed draw cap would starve the largest N.
     """
     tag = "communities"
     have = load_raw(tag)
@@ -396,7 +400,8 @@ def run_communities(target, nmax, deadline, block=200000, want=600):
             base = int(load_draws(tag).get(N, (0,))[0])
             drawn = 0; npos = 0; nlos = 0
             cand = []
-            while len(cand) < want and drawn < 20 * block:
+            stop = min(deadline, time.time() + slice_s)
+            while len(cand) < want and time.time() < stop:
                 seed0 = 1000003 * N + 7 * (base + drawn) + 11
                 st = screen(N, block, seed0, EPS, ETA, S_INT)
                 drawn += block
@@ -404,8 +409,6 @@ def run_communities(target, nmax, deadline, block=200000, want=600):
                 nlos += int((st >= 2).sum())
                 idx = np.nonzero(st == 2)[0]
                 cand.extend(seed0 + 7919 * idx)
-                if time.time() >= deadline:
-                    break
             seeds = np.array(cand, dtype=np.int64)
             if seeds.size == 0:
                 append_draws(tag, N, drawn, npos, nlos, 0)
@@ -514,94 +517,106 @@ def aggregate():
                           "\tn_pos")
 
 
-# ══════════════════════════════════════════════════════════════════ figure
-def plot():
-    """Three panels: the fraction saved, the number saved, and the finite-only
-    fraction."""
-    import matplotlib.pyplot as plt
+# ══════════════════════════════════════════════════════════════════ figures
+def _load(tag):
+    f = OUT / f"rescue_rates_{tag}.tsv"
+    if not f.exists():
+        return None
+    d = np.atleast_2d(np.loadtxt(f))
+    return d if d.size else None
+
+
+def _finish(ax, xlabel=True):
     from matplotlib.ticker import MaxNLocator
-    style()
-    data = {}
-    for tag in ("communities", "fields"):
-        f = OUT / f"rescue_rates_{tag}.tsv"
-        if f.exists():
-            d = np.atleast_2d(np.loadtxt(f))
-            if d.size:
-                data[tag] = d
-    if not data:
-        return
-
-    fig, axs = plt.subplots(1, 3, figsize=(21.0, 6.6))
-    series = (("communities", C1, 'o', r"$N$ logistic populations"),
-              ("fields", C2, 's', "switched linear fields"))
-
-    # (a) the fraction of losers-in-both that switching saves
-    for tag, col, mk, lab in series:
-        if tag not in data:
-            continue
-        d = data[tag]
-        N, nsys, q = d[:, 0], d[:, 1], d[:, 2]
-        err = 100 * np.sqrt((q / 100) * (1 - q / 100) / nsys)
-        axs[0].errorbar(N, q, yerr=err, color=col, lw=2.6, marker=mk, ms=9,
-                        markerfacecolor='white', markeredgewidth=1.8,
-                        capsize=4, label=lab, zorder=3)
-    axs[0].set_title("fraction saved by alternating", fontsize=23)
-    axs[0].set_ylabel("% of losers in both")
-    axs[0].legend(frameon=False, loc='lower left', fontsize=16)
-
-    # (b) the same thing as an absolute count, per community.  Every species in
-    # a community is drawn from the same distribution, so the expected number
-    # that are losers in both is N times the per-species probability.  Only the
-    # population ensemble has communities: in the field ensemble the premise is
-    # imposed on a single tested direction, so there is nothing to count.
-    if "communities" in data:
-        d = data["communities"]
-        N, nsys, q1 = d[:, 0], d[:, 1], d[:, 2]
-        per, saved, npos = d[:, 8], d[:, 9], d[:, 10]
-        fl = per / N
-        rel_f = np.sqrt(np.clip((1 - fl) / (fl * npos), 0, None))
-        rel_q = np.sqrt(np.clip((1 - q1 / 100) / ((q1 / 100) * nsys), 0, None))
-        axs[1].errorbar(N, per, yerr=per * rel_f, color=CK, lw=2.6, marker='D',
-                        ms=8, markerfacecolor='white', markeredgewidth=1.8,
-                        capsize=4, label="doomed in both", zorder=3)
-        axs[1].errorbar(N, saved, yerr=saved * np.hypot(rel_f, rel_q),
-                        color=C1, lw=2.6, marker='o', ms=9,
-                        markerfacecolor='white', markeredgewidth=1.8,
-                        capsize=4, label="of those, saved by\nalternating",
-                        zorder=3)
-        axs[1].set_ylim(0, None)
-    axs[1].set_title("number saved, per community", fontsize=23)
-    axs[1].set_ylabel("species per community")
-    axs[1].legend(frameon=False, loc='upper left', fontsize=16,
-                  title=r"$N$ logistic populations only",
-                  title_fontsize=15)
-
-    # (c) the finite-rate-only fraction -- the mechanism of minimalEcosystem
-    for tag, col, mk, lab in series:
-        if tag not in data:
-            continue
-        d = data[tag]
-        N, nsys, q = d[:, 0], d[:, 1], d[:, 3]
-        err = 100 * np.sqrt((q / 100) * (1 - q / 100) / nsys)
-        axs[2].errorbar(N, q, yerr=err, color=col, lw=2.6, marker=mk, ms=9,
-                        markerfacecolor='white', markeredgewidth=1.8,
-                        capsize=4, label=lab, zorder=3)
-    axs[2].set_title("fraction saved only at a finite rate",
-                     fontsize=23)
-    axs[2].set_ylabel("% of losers in both")
-
-    for ax in axs:
-        ax.grid(True, ls=':', lw=0.9, color='0.6', alpha=0.7)
-        ax.set_axisbelow(True)
-        ax.axhline(0.0, color=CK, lw=1.0, zorder=1)
+    ax.grid(True, ls=':', lw=0.9, color='0.6', alpha=0.7)
+    ax.set_axisbelow(True)
+    ax.axhline(0.0, color=CK, lw=1.0, zorder=1)
+    if xlabel:
         ax.set_xlabel(r"number of species  $N$")
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+
+
+def _frac(ax, d, col, mk, colour, title):
+    N, nsys, q = d[:, 0], d[:, 1], d[:, col]
+    err = 100 * np.sqrt((q / 100) * (1 - q / 100) / nsys)
+    ax.errorbar(N, q, yerr=err, color=colour, lw=2.6, marker=mk, ms=9,
+                markerfacecolor='white', markeredgewidth=1.8, capsize=4,
+                zorder=3)
+    ax.set_title(title, fontsize=23)
+    ax.set_ylabel("% of losers in both")
+
+
+def _save(fig, name):
     fig.tight_layout()
     for ext in ('svg', 'pdf'):
-        fig.savefig(PLOTS / f"rescue_rates_vs_N.{ext}", bbox_inches='tight',
+        fig.savefig(PLOTS / f"{name}.{ext}", bbox_inches='tight',
                     facecolor='none', transparent=True)
+    plt_close(fig)
+    print(f"wrote plots/rescueRates/{name}.svg / .pdf")
+
+
+def plt_close(fig):
+    import matplotlib.pyplot as plt
     plt.close(fig)
-    print("\nwrote plots/rescueRates/rescue_rates_vs_N.svg / .pdf")
+
+
+def plot_communities():
+    """Three panels: the fraction saved, the number saved, the finite-only
+    fraction."""
+    import matplotlib.pyplot as plt
+    style()
+    d = _load("communities")
+    if d is None:
+        return
+    fig, axs = plt.subplots(1, 3, figsize=(21.0, 6.6))
+    _frac(axs[0], d, 2, 'o', C1, "fraction saved by alternating")
+
+    # Every species in a community is drawn from the same distribution, so the
+    # expected number that are losers in both is N times the per-species
+    # probability -- and likewise for the number switching saves.
+    N, nsys, q1 = d[:, 0], d[:, 1], d[:, 2]
+    per, saved, npos = d[:, 8], d[:, 9], d[:, 10]
+    fl = per / N
+    rel_f = np.sqrt(np.clip((1 - fl) / (fl * npos), 0, None))
+    rel_q = np.sqrt(np.clip((1 - q1 / 100) / ((q1 / 100) * nsys), 0, None))
+    axs[1].errorbar(N, per, yerr=per * rel_f, color=CK, lw=2.6, marker='D',
+                    ms=8, markerfacecolor='white', markeredgewidth=1.8,
+                    capsize=4, label="doomed in both", zorder=3)
+    axs[1].errorbar(N, saved, yerr=saved * np.hypot(rel_f, rel_q), color=C1,
+                    lw=2.6, marker='o', ms=9, markerfacecolor='white',
+                    markeredgewidth=1.8, capsize=4, zorder=3,
+                    label="of those, saved by\nalternating")
+    axs[1].set_title("number saved, per community", fontsize=23)
+    axs[1].set_ylabel("species per community")
+    axs[1].set_ylim(0, None)
+    axs[1].legend(frameon=False, loc='upper left', fontsize=16)
+
+    _frac(axs[2], d, 3, 'o', C1, "fraction saved only at a finite rate")
+    for ax in axs:
+        _finish(ax)
+    _save(fig, "rescue_rates_communities")
+
+
+def plot_fields():
+    """Two panels -- there is no per-community count in this ensemble: the
+    premise is imposed on a single tested direction rather than measured, and
+    the residents are not species interchangeable with the invader."""
+    import matplotlib.pyplot as plt
+    style()
+    d = _load("fields")
+    if d is None:
+        return
+    fig, axs = plt.subplots(1, 2, figsize=(15.4, 6.6))
+    _frac(axs[0], d, 2, 's', C2, "fraction saved by alternating")
+    _frac(axs[1], d, 3, 's', C2, "fraction saved only at a finite rate")
+    for ax in axs:
+        _finish(ax)
+    _save(fig, "rescue_rates_fields")
+
+
+def plot():
+    plot_communities()
+    plot_fields()
 
 
 def main():
