@@ -73,7 +73,15 @@ def draw_field(n, rng):
 
 
 def excess(n, rng, delta=0.1):
-    """max over (T,p) of the finite-rate growth rate, minus the fast-limit best.
+    """max over (T,p) of the finite-rate growth rate, minus the fast-limit best."""
+    best_fast, best_fin = fast_and_finite(n, rng, delta)
+    if not (np.isfinite(best_fast) and np.isfinite(best_fin)):
+        return np.nan
+    return best_fin - best_fast
+
+
+def fast_and_finite(n, rng, delta=0.1):
+    """The two optima separately: (max_p Phi(p), max_{T,p} lambda(T,p)).
 
     delta is how far below zero the invader's growth rate sits in each fixed
     environment.  It cannot be dropped: without it, systems appear where the
@@ -114,7 +122,7 @@ def excess(n, rng, delta=0.1):
     coarse = np.linspace(1e-4, 1 - 1e-4, 401)
     vals = np.array([Phi(pv) for pv in coarse])
     if not np.isfinite(vals).any():
-        return np.nan
+        return np.nan, np.nan
     gr = 0.5 * (np.sqrt(5.0) - 1.0)
 
     def golden(a, b):
@@ -140,7 +148,7 @@ def excess(n, rng, delta=0.1):
     for j in peaks:
         best_fast = max(best_fast, golden(coarse[j - 1], coarse[j + 1]))
     if not np.isfinite(best_fast):
-        return np.nan
+        return np.nan, np.nan
 
     # ---- finite rate ------------------------------------------------------
     # Cached eigendecompositions make exp(J s) cheap, so both the grid scan and
@@ -188,7 +196,7 @@ def excess(n, rng, delta=0.1):
             if v > best_fin:
                 best_fin, arg = v, (T, pv)
     if arg is None:
-        return np.nan
+        return np.nan, np.nan
     # coordinate-wise golden section in log T and in p, alternating
     lT, pv = np.log(arg[0]), arg[1]
     span_T, span_p = 0.9, 0.06
@@ -219,7 +227,7 @@ def excess(n, rng, delta=0.1):
                 if axis == 0: lT = u
                 else: pv = u
         span_T *= 0.4; span_p *= 0.4
-    return best_fin - best_fast
+    return best_fast, max(best_fin, best_fast)
 
 
 def main():
