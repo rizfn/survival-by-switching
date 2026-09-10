@@ -39,9 +39,8 @@ OUT.mkdir(exist_ok=True)
 PLOTS.mkdir(parents=True, exist_ok=True)
 
 # the community ensemble has exactly two knobs
-S_INT = 0.9        # community-wide interaction strength (pair scale s/sqrt(N))
-EPS = 0.6          # how hard the environment swings r and K
-ETA = 0.0          # how hard it swings the interaction strengths (never signs)
+S_INT = 1.0        # community-wide interaction strength (pair scale s/sqrt(N))
+EPS = 0.75         # how hard the environment swings r and K (must be < 1)
 
 DT = 0.005
 MARGIN = 3e-3      # decision margin, matched to the accuracy of the averages
@@ -49,10 +48,21 @@ PS_FAST = np.linspace(0.05, 0.95, 11)
 PS_FIN = np.linspace(0.1, 0.9, 9)
 TS_FIN = np.geomspace(0.05, 40.0, 11)
 
+# Integration windows.  SETTLE is for a fixed environment, BURN/MEAS for a
+# switching protocol -- but a protocol also needs enough *periods*, so the
+# windows are at least PERIODS times the period.  TMULT scales every one of
+# them: following generalizedLV/scripts/simulate_generic_ode.cpp, going
+# 1 -> 2 -> 4 must change the answer by less than the counting error.
+SETTLE = 250.0
+BURN = 150.0
+MEAS = 80.0
+PERIODS = 20.0
+TMULT = 1.0
+
 
 # ═══════════════════════════════════════════════════ N logistic populations
 @njit(cache=True)
-def draw(N, seed, eps, eta, s_int):
+def draw(N, seed, eps, s_int):
     """One community of N species, every one of the same form:
 
         xdot_i = x_i [ r_i^E (1 - x_i / K_i^E) - sum_{j!=i} A_ij x_j ]
@@ -62,16 +72,28 @@ def draw(N, seed, eps, eta, s_int):
     M^E_ij = A_ij off the diagonal and M^E_ii = r_i^E / K_i^E, so that
     xdot_i = x_i (r_i^E - sum_j M^E_ij x_j).
 
-    * The environment swings each species' growth rate and carrying capacity:
-      r_i^{1,2} = 1 +- eps xi_i (floored at 0.05) and K_i^{1,2} = exp(+- eps
-      zeta_i), with fresh standard normals xi_i, zeta_i.  Since the diagonal is
-      r/K, that already makes the interaction matrix differ between the
+    * The environment swings each species' growth rate and its carrying
+      capacity by the SAME rule -- each is 1 +- eps times a uniform number on
+      [-1,1], drawn independently:
+
+          r_i^{1,2} = 1 +- eps u_i,     K_i^{1,2} = 1 +- eps v_i
+
+      For eps < 1 both stay positive automatically, so there is no floor and no
+      exponential anywhere: eps has one meaning, and the two environments differ
+      by at most a factor (1+eps)/(1-eps) in each quantity.  Since the diagonal
+      is r/K, this already makes the interaction matrix differ between the
       environments, exactly as it does in the two-species model (r/K = 1 there
-      against 2), so no separate interaction-contrast knob is needed.
+      against 2), so no separate interaction-contrast knob is needed.  If the
+      matrix were the same in both, an exact Lotka-Volterra identity would force
+      the finite-rate answer to equal the fast-switching one for every N.
     * Interactions: one number b ~ Normal(0, s/sqrt(N)) per pair, entered as +b
       one way and -b the other, so pairs are predator-prey and the flow spirals.
       They are the SAME in both environments.  The 1/sqrt(N) holds the
-      *community's* total interaction strength fixed as species are added.
+      *community's* total interaction strength fixed as species are added, so
+      that "more species" does not silently mean "harsher community".  (The
+      sibling ensemble in generalizedLV deliberately does the opposite, because
+      there community size and interaction strength are separate axes; here the
+      N-dependence is the question, so the scaling stays.)
     * Units: the mean of r is 1 (time) and the mean of K is 1 (abundance), so
       the only numbers here are s and eps.
 
@@ -79,6 +101,12 @@ def draw(N, seed, eps, eta, s_int):
     from the same distribution as every resident.  In particular its couplings
     are scaled by 1/sqrt(N) like everybody's, which removes by construction the
     artifact that inflated the earlier scan.
+
+    Note that r stays positive, so every species can grow on its own: a species
+    that is doomed in both environments is always one that the others suppress,
+    never one that starves for lack of prey.  Covering that second kind would
+    need self-limitation written as its own coefficient so that r could be
+    negative.
     """
     np.random.seed(seed)
     sig = s_int / np.sqrt(N)
@@ -86,18 +114,16 @@ def draw(N, seed, eps, eta, s_int):
     for i in range(N):
         for j in range(i + 1, N):
             b = sig * np.random.normal()
-            M1[i, j] = b * (1 + eta * (2 * np.random.random() - 1))
-            M2[i, j] = b * (1 + eta * (2 * np.random.random() - 1))
-            M1[j, i] = -b * (1 + eta * (2 * np.random.random() - 1))
-            M2[j, i] = -b * (1 + eta * (2 * np.random.random() - 1))
+            M1[i, j] = b;  M2[i, j] = b
+            M1[j, i] = -b; M2[j, i] = -b
     r1 = np.empty(N); r2 = np.empty(N)
     for i in range(N):
-        xi = np.random.normal()
-        ze = np.random.normal()
-        r1[i] = max(1.0 + eps * xi, 0.05)
-        r2[i] = max(1.0 - eps * xi, 0.05)
-        M1[i, i] = r1[i] / np.exp(eps * ze)
-        M2[i, i] = r2[i] / np.exp(-eps * ze)
+        u = 2.0 * np.random.random() - 1.0
+        v = 2.0 * np.random.random() - 1.0
+        r1[i] = 1.0 + eps * u
+        r2[i] = 1.0 - eps * u
+        M1[i, i] = r1[i] / (1.0 + eps * v)
+        M2[i, i] = r2[i] / (1.0 - eps * v)
     return M1, M2, r1, r2
 
 
@@ -162,7 +188,7 @@ def _interior(M, r, n):
 
 
 @njit(cache=True)
-def one(N, seed, eps, eta, s_int):
+def one(N, seed, eps, s_int, tmult):
     """One community.  Returns (status, phi_max, lam_max).
 
     status 0  the residents have no positive interior equilibrium
@@ -174,13 +200,17 @@ def one(N, seed, eps, eta, s_int):
     Lotka-Volterra a positive interior equilibrium is necessary for the
     residents to coexist, and the invader's growth rate at a point attractor is
     just its value there.  Only candidates that pass are integrated, so the
-    acceptance criterion is exactly what it was before -- run 250 time units
-    from all abundances at 0.1 and require every resident to survive -- while
-    the great majority of draws are discarded for two linear solves each
-    instead of two full runs.
+    acceptance criterion is unchanged -- run SETTLE time units from all
+    abundances at 0.1 and require every resident to survive -- while the great
+    majority of draws are discarded for two linear solves each instead of two
+    full runs.
+
+    Every integration window is multiplied by `tmult`, and the switching windows
+    are also forced to be at least PERIODS periods long, so that the longest
+    periods are not measured over two cycles.
     """
     n = N - 1
-    M1, M2, r1, r2 = draw(N, seed, eps, eta, s_int)
+    M1, M2, r1, r2 = draw(N, seed, eps, s_int)
     if n > 0:
         e1 = _interior(M1, r1, n)
         e2 = _interior(M2, r2, n)
@@ -191,10 +221,10 @@ def one(N, seed, eps, eta, s_int):
             return 1, 0.0, 0.0
     w = np.zeros((5, max(n, 1)))
     x1 = np.full(n, 0.1)
-    if not _settle(x1, M1, r1, n, 250.0, w):
+    if not _settle(x1, M1, r1, n, SETTLE * tmult, w):
         return 2, 0.0, 0.0
     x2 = np.full(n, 0.1)
-    if not _settle(x2, M2, r2, n, 250.0, w):
+    if not _settle(x2, M2, r2, n, SETTLE * tmult, w):
         return 2, 0.0, 0.0
     # the premise, by selection: a loser in each fixed environment
     if _h(x1, M1, r1, n, N) >= 0.0 or _h(x2, M2, r2, n, N) >= 0.0:
@@ -207,10 +237,10 @@ def one(N, seed, eps, eta, s_int):
         Mb = p * M1 + (1 - p) * M2
         rb = p * r1 + (1 - p) * r2
         x = 0.5 * (x1 + x2)
-        for _ in range(int(250.0 / DT)):
+        for _ in range(int(SETTLE * tmult / DT)):
             _step(x, Mb, rb, n, DT, w)
         acc = 0.0
-        ns = int(80.0 / DT)
+        ns = int(MEAS * tmult / DT)
         for _ in range(ns):
             acc += _h(x, Mb, rb, n, N)
             _step(x, Mb, rb, n, DT, w)
@@ -231,16 +261,19 @@ def one(N, seed, eps, eta, s_int):
             n1 = max(1, int(s1 / min(DT, s1 / 32.0)))
             n2 = max(1, int(s2 / min(DT, s2 / 32.0)))
             dt1 = s1 / n1; dt2 = s2 / n2
+            # a protocol needs enough periods as well as enough time
+            burn = max(BURN, PERIODS * T) * tmult
+            meas = max(MEAS, PERIODS * T) * tmult
             x = 0.5 * (x1 + x2)
             t = 0.0
-            while t < 150.0:                      # burn-in
+            while t < burn:                       # burn-in
                 for _ in range(n1):
                     _step(x, M1, r1, n, dt1, w)
                 for _ in range(n2):
                     _step(x, M2, r2, n, dt2, w)
                 t += T
             acc = 0.0; tot = 0.0; t = 0.0
-            while t < 80.0:                       # measure
+            while t < meas:                       # measure
                 for _ in range(n1):
                     acc += _h(x, M1, r1, n, N) * dt1; tot += dt1
                     _step(x, M1, r1, n, dt1, w)
@@ -260,10 +293,10 @@ def one(N, seed, eps, eta, s_int):
 
 
 @njit(cache=True)
-def prescreen(N, seed, eps, eta, s_int):
+def prescreen(N, seed, eps, s_int):
     """The cheap half of `one`: two linear solves.  0 / 1 / 2 as in `one`."""
     n = N - 1
-    M1, M2, r1, r2 = draw(N, seed, eps, eta, s_int)
+    M1, M2, r1, r2 = draw(N, seed, eps, s_int)
     if n == 0:
         return 2
     e1 = _interior(M1, r1, n)
@@ -277,16 +310,16 @@ def prescreen(N, seed, eps, eta, s_int):
 
 
 @njit(cache=True, parallel=True)
-def screen(N, ndraw, seed0, eps, eta, s_int):
+def screen(N, ndraw, seed0, eps, s_int):
     """Status of many draws.  Every iteration costs the same, so this scales."""
     st = np.zeros(ndraw, dtype=np.int64)
     for k in prange(ndraw):
-        st[k] = prescreen(N, seed0 + 7919 * k, eps, eta, s_int)
+        st[k] = prescreen(N, seed0 + 7919 * k, eps, s_int)
     return st
 
 
 @njit(cache=True, parallel=True)
-def evaluate(N, seeds, eps, eta, s_int):
+def evaluate(N, seeds, eps, s_int, tmult):
     """Full treatment of the candidates only -- all iterations equally heavy.
 
     Splitting the work this way is what keeps every core busy: mixing the
@@ -298,7 +331,7 @@ def evaluate(N, seeds, eps, eta, s_int):
     ok = np.zeros(m, dtype=np.int64)
     phi = np.zeros(m); lam = np.zeros(m)
     for k in prange(m):
-        o, f, l = one(N, seeds[k], eps, eta, s_int)
+        o, f, l = one(N, seeds[k], eps, s_int, tmult)
         ok[k] = o; phi[k] = f; lam[k] = l
     return ok, phi, lam
 
@@ -321,6 +354,18 @@ def rates(phi, lam, margin):
 # One line per kept system is appended to a raw file and flushed, so an
 # interrupted run loses at most the batch in flight, and running the script
 # again simply adds more systems to whatever is already on disk.
+def ctag(eps=None, s_int=None):
+    """Checkpoint name for the community ensemble at given parameters.
+
+    The parameters are in the filename so that data from different ensembles is
+    never silently pooled -- and so the eps-scan gets one checkpoint per eps for
+    free.
+    """
+    e = EPS if eps is None else eps
+    si = S_INT if s_int is None else s_int
+    return f"communities_s{si:g}_eps{e:g}"
+
+
 def raw_path(tag):
     return OUT / f"rescue_raw_{tag}.tsv"
 
@@ -375,19 +420,24 @@ def append_draws(tag, N, ndraw, npos=0, nloser=0, nkept=0):
 
 
 # ══════════════════════════════════════════════════════════════ the sweeps
-def run_communities(target, nmax, deadline, block=200000, want=600,
-                    slice_s=150.0):
+def run_communities(target, nmax, deadline, eps=None, block=200000, want=600,
+                    slice_max=150.0):
     """Round-robin over N so every dimension grows together.
 
     Each visit screens draws in blocks until it has `want` candidates or its
     time slice expires, then evaluates them in one balanced parallel pass.  The
     slice is what lets large N work: coexistence gets rarer roughly
-    geometrically (about x0.68 per species added), so the number of draws
-    needed grows fast, and a fixed draw cap would starve the largest N.
+    geometrically as species are added, so the number of draws needed grows
+    fast, and a fixed draw cap would starve the largest N.
+
+    The slice is the time left divided by the number of dimensions still short
+    of the target, capped at `slice_max`.  That way a short budget still visits
+    every N once instead of exhausting the first few.
     """
-    tag = "communities"
+    eps = EPS if eps is None else eps
+    tag = ctag(eps)
     have = load_raw(tag)
-    print(f"\n{tag}: s={S_INT:g} eps={EPS:g} eta={ETA:g}, target "
+    print(f"\n{tag}: s={S_INT:g} eps={eps:g} tmult={TMULT:g}, target "
           f"{target} systems per N")
     while time.time() < deadline:
         todo = [N for N in range(2, nmax + 1)
@@ -400,10 +450,11 @@ def run_communities(target, nmax, deadline, block=200000, want=600,
             base = int(load_draws(tag).get(N, (0,))[0])
             drawn = 0; npos = 0; nlos = 0
             cand = []
-            stop = min(deadline, time.time() + slice_s)
+            share = (deadline - time.time()) / max(1, len(todo))
+            stop = min(deadline, time.time() + min(slice_max, max(10.0, share)))
             while len(cand) < want and time.time() < stop:
                 seed0 = 1000003 * N + 7 * (base + drawn) + 11
-                st = screen(N, block, seed0, EPS, ETA, S_INT)
+                st = screen(N, block, seed0, eps, S_INT)
                 drawn += block
                 npos += int((st >= 1).sum())
                 nlos += int((st >= 2).sum())
@@ -413,7 +464,7 @@ def run_communities(target, nmax, deadline, block=200000, want=600,
             if seeds.size == 0:
                 append_draws(tag, N, drawn, npos, nlos, 0)
                 continue
-            ok, phi, lam = evaluate(N, seeds, EPS, ETA, S_INT)
+            ok, phi, lam = evaluate(N, seeds, eps, S_INT, TMULT)
             m = ok == 3
             append_draws(tag, N, drawn, npos, nlos, int(m.sum()))
             if m.any():
@@ -467,7 +518,7 @@ def run_fields(target, nmax, deadline, per_worker=25):
                 print(f"   N={N}: {len(have[N][0])} systems", flush=True)
 
 
-def aggregate():
+def aggregate(tags=None):
     """Turn the raw checkpoints into the summary tables.
 
     Because every species in a community is drawn from the same distribution,
@@ -477,7 +528,9 @@ def aggregate():
     Those are the "absolute" numbers -- they can rise with N even while the
     percentage Q1 falls.
     """
-    for tag, margin in (("communities", MARGIN), ("fields", 1e-9)):
+    if tags is None:
+        tags = ((ctag(), MARGIN), ("fields", 1e-9))
+    for tag, margin in tags:
         have = load_raw(tag)
         drawn = load_draws(tag)
         if not have:
@@ -492,7 +545,7 @@ def aggregate():
                 continue
             q1, q2, fo, bt = rates(phi, lam, margin)
             nd, npos, nlos, nkept = drawn.get(N, (phi.size, 0, 0, phi.size))
-            if tag != "communities":
+            if not tag.startswith("communities"):
                 coex = floser = per = saved = np.nan
                 print(f"{N:3d}  {phi.size:6d}   {q1:6.2f}    {q2:6.2f}"
                       f"    {fo:6.2f}   {bt:6.2f}")
@@ -565,7 +618,7 @@ def plot_communities():
     fraction."""
     import matplotlib.pyplot as plt
     style()
-    d = _load("communities")
+    d = _load(ctag())
     if d is None:
         return
     fig, axs = plt.subplots(1, 3, figsize=(21.0, 6.6))
@@ -614,16 +667,161 @@ def plot_fields():
     _save(fig, "rescue_rates_fields")
 
 
+def plot_eps(eps_list):
+    """Q1 and Q2 against N, one line per environmental contrast eps."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+    style()
+    have = [(e, _load(ctag(e))) for e in eps_list]
+    have = [(e, d) for e, d in have if d is not None]
+    if not have:
+        return
+    shades = ['#9ecae1', '#4a90c0', '#1f3b73', '#0d1b33', '#000000']
+    fig, axs = plt.subplots(1, 2, figsize=(15.4, 6.6))
+    for col, ax, title in ((2, axs[0], "fraction saved by alternating"),
+                           (3, axs[1], "fraction saved only at a finite rate")):
+        for k, (e, d) in enumerate(have):
+            N, nsys, q = d[:, 0], d[:, 1], d[:, col]
+            err = 100 * np.sqrt((q / 100) * (1 - q / 100) / nsys)
+            ax.errorbar(N, q, yerr=err, color=shades[k % len(shades)], lw=2.6,
+                        marker='o', ms=8, markerfacecolor='white',
+                        markeredgewidth=1.8, capsize=4, zorder=3,
+                        label=rf"$\epsilon={e:g}$")
+        ax.set_title(title, fontsize=23)
+        ax.set_ylabel("% of losers in both")
+        _finish(ax)
+    axs[0].legend(frameon=False, loc='lower right', fontsize=16)
+    fig.suptitle(r"$N$ logistic populations, varying environmental contrast",
+                 fontsize=25, y=1.02)
+    _save(fig, "rescue_rates_eps")
+
+
 def plot():
     plot_communities()
     plot_fields()
 
 
+# ═══════════════════════════════════════════════════ convergence audit
+@njit(cache=True)
+def settle_err(N, seed, eps, s_int, tmult):
+    """How far from the algebraic equilibrium are the residents after settling?
+
+    Returns the relative distance and the smallest equilibrium abundance.  The
+    two are expected to be related: the slowest relaxation rate of a
+    Lotka-Volterra community at its equilibrium scales with the abundances
+    themselves, so a community with one near-zero species relaxes slowly -- and
+    selecting for coexistence pushes us towards exactly those.
+    """
+    n = N - 1
+    M1, M2, r1, r2 = draw(N, seed, eps, s_int)
+    e1 = _interior(M1, r1, n)
+    w = np.zeros((5, max(n, 1)))
+    x = np.full(n, 0.1)
+    for _ in range(int(SETTLE * tmult / DT)):
+        _step(x, M1, r1, n, DT, w)
+    num = 0.0; den = 0.0; xmin = 1e18
+    for i in range(n):
+        num += (x[i] - e1[i]) ** 2
+        den += e1[i] * e1[i]
+        if e1[i] < xmin:
+            xmin = e1[i]
+    return np.sqrt(num / den), xmin
+
+
+@njit(cache=True, parallel=True)
+def settle_errs(N, seeds, eps, s_int, tmult):
+    out = np.empty((seeds.size, 2))
+    for k in prange(seeds.size):
+        a, b = settle_err(N, seeds[k], eps, s_int, tmult)
+        out[k, 0] = a; out[k, 1] = b
+    return out
+
+
+def audit(Ns=(4, 10, 20), tmults=(1.0, 2.0, 4.0), want=300, block=200000,
+          eps=None, deadline=None):
+    """Is 250 time units enough, and are the protocol windows long enough?
+
+    Two independent checks on the same communities:
+
+    1. after settling, how far the residents are from the equilibrium they are
+       supposed to have reached, and how small the smallest abundance is;
+    2. Q1 and Q2 with every integration window scaled by tmult = 1, 2, 4, plus
+       the fraction of *individual* verdicts that change.  Following
+       generalizedLV, 1 -> 2 -> 4 should change nothing beyond counting error.
+    """
+    eps = EPS if eps is None else eps
+    if deadline is None:
+        deadline = time.time() + 3600
+    print(f"\nconvergence audit: s={S_INT:g} eps={eps:g}, "
+          f"{want} communities per N")
+    for N in Ns:
+        cand = []
+        drawn = 0
+        while len(cand) < want and time.time() < deadline:
+            seed0 = 777000 + 1000003 * N + 7 * drawn
+            st = screen(N, block, seed0, eps, S_INT)
+            drawn += block
+            cand.extend(seed0 + 7919 * np.nonzero(st == 2)[0])
+        seeds = np.array(cand[:want], dtype=np.int64)
+        if seeds.size < 20:
+            print(f"  N={N}: only {seeds.size} communities found, skipping")
+            continue
+        print(f"\n  N={N}  ({seeds.size} communities, {drawn} drawn)")
+        for tm in tmults:
+            e = settle_errs(N, seeds, eps, S_INT, tm)
+            print(f"    tmult={tm:g}  |x-x*|/|x*|: median {np.median(e[:,0]):.2e}"
+                  f"  90th {np.percentile(e[:,0],90):.2e}"
+                  f"  max {e[:,0].max():.2e}"
+                  f"   min x*: median {np.median(e[:,1]):.3f}"
+                  f"  1st pct {np.percentile(e[:,1],1):.4f}")
+        base = None
+        for tm in tmults:
+            ok, phi, lam = evaluate(N, seeds, eps, S_INT, tm)
+            m = ok == 3
+            if m.sum() < 20:
+                print(f"    tmult={tm:g}: too few accepted")
+                continue
+            q1, q2, fo, bt = rates(phi[m], lam[m], MARGIN)
+            line = (f"    tmult={tm:g}  accepted {int(m.sum()):4d}"
+                    f"  Q1={q1:6.2f}  Q2={q2:5.2f}")
+            if base is None:
+                base = (m, lam, phi)
+            else:
+                both = m & base[0]
+                flip1 = np.mean((lam[both] > MARGIN)
+                                != (base[1][both] > MARGIN))
+                flip2 = np.mean(((lam[both] > MARGIN) & (phi[both] <= MARGIN))
+                                != ((base[1][both] > MARGIN)
+                                    & (base[2][both] <= MARGIN)))
+                line += (f"   verdict flips vs tmult=1:"
+                         f" Q1 {100*flip1:.2f}%  Q2 {100*flip2:.2f}%")
+            print(line)
+
+
 def main():
-    target = int(sys.argv[1]) if len(sys.argv) > 1 else 1200
-    minutes = float(sys.argv[2]) if len(sys.argv) > 2 else 25.0
-    nmax_c = int(sys.argv[3]) if len(sys.argv) > 3 else 8
-    nmax_f = int(sys.argv[4]) if len(sys.argv) > 4 else 16
+    argv = sys.argv[1:]
+    mode = argv.pop(0) if argv and not argv[0][0].isdigit() else "run"
+
+    if mode == "audit":
+        Ns = tuple(int(a) for a in argv) or (4, 10, 20)
+        audit(Ns=Ns)
+        return
+
+    if mode == "epsscan":
+        target = int(argv[0]) if argv else 1500
+        minutes = float(argv[1]) if len(argv) > 1 else 20.0
+        nmax = int(argv[2]) if len(argv) > 2 else 10
+        eps_list = [float(a) for a in argv[3:]] or [0.25, 0.5, 0.75, 0.9]
+        for e in eps_list:
+            run_communities(target, nmax, time.time() + 60 * minutes, eps=e)
+        aggregate([(ctag(e), MARGIN) for e in eps_list])
+        plot_eps(eps_list)
+        return
+
+    target = int(argv[0]) if argv else 1200
+    minutes = float(argv[1]) if len(argv) > 1 else 25.0
+    nmax_c = int(argv[2]) if len(argv) > 2 else 9
+    nmax_f = int(argv[3]) if len(argv) > 3 else 13
 
     print("N = number of species (residents + the one being tested)")
     print("Q1 = saved by alternating at all;  Q2 = saved only at a finite "
