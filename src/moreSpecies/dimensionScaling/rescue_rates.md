@@ -1,299 +1,384 @@
-# How often does alternating environments save a species that both environments kill?
+# How often does alternating two environments save a species that both of them kill?
 
-Methods for `scripts/rescue_rates.py`, figures in `plots/rescueRates/`.
+Methods for `scripts/rescue_rates.py`. Figures in `plots/rescueRates/`.
 
-> **Status.** The ensemble was revised: interaction strength $s=1$ rather than $0.9$, and the
-> contrast now enters the growth rate and the carrying capacity by the same bounded rule, with no
-> floor and no exponential. Because that bounded rule is a *milder* environment than the old
-> unbounded one at the same $\varepsilon$, the contrast was then scanned (§2) and set to
-> $\varepsilon=0.75$. All numbers below are from that run: $s=1$, $\varepsilon=0.75$,
-> $N=2\dots20$, at least $3000$ feasible communities at every $N$ ($67\,769$ in total).
+Among species that die out in **each** of two environments held fixed forever, two fractions are
+measured as a function of the number of species $N$:
 
-Two quantities are measured, as a function of the number of species $N$, among species
-that die out in **each** of two environments held fixed forever:
+* **$Q_1$** — survive when the two environments are alternated, at *any* rate.
+* **$Q_2$** — survive **only** at a finite alternation rate: they still die when the environments
+  are alternated infinitely fast, at every duty cycle, and yet survive at some intermediate rate.
+  $Q_2$ is a subset of $Q_1$.
 
-* **$Q_1$** — the fraction that survive when the two environments are alternated, at *any* rate.
-* **$Q_2$** — the fraction that survive **only** at a finite alternation rate: they still die
-  when the environments are alternated infinitely fast, at every possible duty cycle, and yet
-  survive at some intermediate rate. $Q_2$ is a subset of $Q_1$.
+$Q_1-Q_2$ is what infinitely fast alternation already saves, which for this model is exactly where
+the rescue function $R$ is positive (§6). At $N=2$ the two-species theorem forces $Q_2=0$; that is
+the calibration.
 
-$Q_1-Q_2$ is the share that infinitely fast alternation already saves, which is what the rescue
-function predicts. $N=2$ is the case solved analytically in
-[`3paramLogisticLV`](../../3paramLogisticLV/) and must give $Q_2=0$; that is the calibration.
-
-Everything below describes the **population model**. A second, knob-free ensemble of switched
-linear fields (`clean_dimscan.py`) is run through the same measurement as a control; it is
-described in [`readme.md`](readme.md) under Model B.
+Current run: $s=1$, $\varepsilon=0.75$, $N=2\dots20$, $311\,208$ tested species from
+$1.4\times10^7$ communities ($1.7\times10^8$ species screened), plus $\approx2.8\times10^5$ tested
+species across the other three contrasts of the $\varepsilon$-scan.
 
 ---
 
 ## 1. The model
 
-$N$ species with population sizes $x_i \ge 0$. Every species has the same form — logistic
-growth on its own, plus one interaction term with each other species:
+$N$ species with populations $x_i \ge 0$, all of the same form — logistic growth plus one
+interaction term per other species:
 
-$$\frac{dx_i}{dt} \;=\; x_i\left[\, r_i^E\Big(1-\frac{x_i}{K_i^E}\Big) \;-\; \sum_{j\neq i} A_{ij}\,x_j \,\right],
+$$\frac{dx_i}{dt} = x_i\left[\, r_i^E\Big(1-\frac{x_i}{K_i^E}\Big) - \sum_{j\neq i} A_{ij}x_j \,\right],
 \qquad i = 1\dots N$$
 
-$E\in\{1,2\}$ labels which environment is currently acting. $r_i^E$ is species $i$'s growth rate
-and $K_i^E$ the population it would reach alone; both depend on the environment. $A_{ij}$ is how
-strongly species $j$ presses on species $i$.
-
-With $N=2$ this is exactly the model solved analytically elsewhere in this project
-($\dot x = rx(1-x/K)-xy$, $\dot y = y(x-\gamma)$), so the $N=2$ point is a check against known
-results rather than a new measurement.
-
-For computation it is convenient to fold the self-limitation into the interaction matrix. Writing
-$M^E_{ii} = r_i^E/K_i^E$ and $M^E_{ij} = A_{ij}$ for $i\neq j$,
+$E\in\{1,2\}$ is the environment currently acting. Folding the self-limitation into the matrix,
+with $M^E_{ii}=r^E_i/K^E_i$ and $M^E_{ij}=A_{ij}$,
 
 $$\frac{dx_i}{dt} = x_i\Big(r_i^E - \sum_j M^E_{ij}x_j\Big).$$
 
-Note that the diagonal $r/K$ depends on the environment, so the *interaction matrix itself*
-differs between the two environments even though the off-diagonal terms do not. This matters: if
-both environments shared the same matrix **and** the same couplings, an exact Lotka–Volterra
-identity would pin the cycle-averaged abundances to the fast-switching values and $Q_2$ would be
-exactly zero for every $N$. In the two-species model this same thing happens through $r/K=1$ in
-one environment against $2$ in the other.
+At $N=2$ this is the model solved analytically in [`3paramLogisticLV`](../../3paramLogisticLV/).
 
-## 2. How one community is drawn
+## 2. How a community is drawn
 
-Two numbers control the whole ensemble: an interaction strength $s=1$ and an environmental
-contrast $\varepsilon=0.75$ (which must be less than $1$).
+Two numbers control the ensemble: interaction strength $s=1$ and environmental contrast
+$\varepsilon=0.75$ (which must be $<1$). Draws happen in this order, which is part of the
+definition since it is what makes a seed reproducible.
 
-**Interactions.** For each pair $i<j$, one number $b \sim \mathrm{Normal}(0,\ s/\sqrt N)$ is
-drawn and entered antisymmetrically: $A_{ij}=+b$ and $A_{ji}=-b$. So each pair is exploitative —
-one member gains at the other's expense — which makes the community's flow spiral rather than
-settle monotonically. Spiralling is what allows a switching cycle to enclose area, which is the
-mechanism under test. The $1/\sqrt N$ holds the *total* pressure a species feels roughly fixed as
-species are added, so that "more species" does not silently mean "harsher community".
+**Interactions.** For each pair $i<j$ one number $b\sim\mathrm{Normal}(0,\,s/\sqrt N)$, entered
+antisymmetrically: $A_{ij}=+b$, $A_{ji}=-b$. Every pair is exploitative, so the flow spirals rather
+than settling monotonically. They are the **same in both environments**. The $1/\sqrt N$ holds the
+total interaction pressure on a species fixed as species are added.
 
-**Interactions do not change with the environment.** They are the same $A_{ij}$ in both — the
-matrix still differs between environments through its diagonal $r/K$.
+**Growth rates and carrying capacities.** Two independent $u_i,v_i\sim\mathrm{Uniform}(-1,1)$ per
+species, and
 
-**Growth rates and carrying capacities.** The environment swings both by the **same** rule. For
-each species two independent numbers $u_i,v_i$ are drawn uniformly on $[-1,1]$, and
+$$r_i^{1,2} = 1\pm\varepsilon u_i, \qquad K_i^{1,2} = 1\pm\varepsilon v_i .$$
 
-$$r_i^{1} = 1+\varepsilon u_i, \quad r_i^{2} = 1-\varepsilon u_i,
-\qquad K_i^{1} = 1+\varepsilon v_i, \quad K_i^{2} = 1-\varepsilon v_i.$$
+Both stay positive automatically for $\varepsilon<1$: no floor, no exponential. The two environments
+differ by at most $(1+\varepsilon)/(1-\varepsilon)$ in each quantity, which is $7$ at
+$\varepsilon=0.75$. They are mirror images, since the same $u_i,v_i$ enter with opposite signs.
 
-Because $\varepsilon<1$ and the draw is bounded, both stay positive automatically: there is no
-floor and no exponential, and $\varepsilon$ has a single meaning — the two environments differ by at
-most a factor $(1+\varepsilon)/(1-\varepsilon)$ in each quantity, which is $7$ at
-$\varepsilon=0.75$. (An earlier version used a normal draw with a floor at $0.05$ for $r$ and an
-exponential for $K$; both are gone.) The environments are still mirror images of each other, since
-the same $u_i,v_i$ enter with opposite signs.
+Because the diagonal is $r/K$, the interaction *matrix* differs between environments even though the
+off-diagonal entries do not. If it did not differ at all, an exact Lotka–Volterra identity would pin
+the cycle-averaged abundances to the fast-switching values and force $Q_2\equiv0$ for every $N$.
 
-Results depend on $\varepsilon$ strongly, so it is measured rather than assumed:
-`python rescue_rates.py epsscan` runs the whole measurement at
-$\varepsilon\in\{0.25,0.5,0.75,0.9\}$ and writes `plots/rescueRates/rescue_rates_eps.svg`.
-Measured (at $\approx1500$ communities per point, $N\le10$):
+**Units.** Mean $r=1$ sets the time scale, mean $K=1$ the abundance scale, so $s$ and $\varepsilon$
+are the only numbers in the model.
 
-| $\varepsilon$ | ratio between environments | $Q_1$ | $Q_2$ |
+**Choice of $\varepsilon$.** `python rescue_rates.py epsscan` runs the whole measurement at
+$\varepsilon\in\{0.25,0.5,0.75,0.9\}$, $N=2\dots20$, with $1200$–$115\,000$ tested species per
+point:
+
+| $\varepsilon$ | ratio between environments | $Q_1$ | $Q_2$ at large $N$ | $Q_2$ at $N=2$ |
+|---|---|---|---|---|
+| $0.25$ | $1.7$ | $0.15$–$0.70\%$ | $\le0.05\%$ | $0.00$ |
+| $0.5$ | $3$ | $2.6$–$7.2\%$ | $0.05$–$0.15\%$ | $0.00$ |
+| $0.75$ | $7$ | $12.2$–$20.7\%$ | $0.25$–$0.33\%$ | $0.00$ |
+| $0.9$ | $19$ | $23.6$–$31.3\%$ | $0.5$–$0.8\%$ | $0.00$ |
+
+$\varepsilon=0.75$ is the default: both quantities are measurable, the factor-$7$ swing is
+comparable to the solved two-species example ($\times4$ in $r$, $\times2$ in $K$), and it is far
+from the singular limit $\varepsilon\to1$ where one environment's carrying capacity vanishes.
+
+## 3. The question asked of each species
+
+Every one of the $N$ species is tested in turn, against the other $N-1$ as residents. Set the tested
+species to zero density; what is left of its equation is
+
+$$h_E(\mathbf x) = r_i^E - \sum_{j\neq i} M^E_{ij}x_j .$$
+
+Under a switching protocol the residents follow some $\mathbf x(t)$ and the tested species' long-run
+growth rate is the time average
+
+$$\lambda = \frac1T\int_0^T h_{E(t)}\big(\mathbf x(t)\big)\,dt .$$
+
+This is the Floquet exponent across the extinction boundary — exact at every switching rate, not a
+linear-response approximation. $\lambda>0$ means it invades, $\lambda<0$ that it dies out.
+
+Because interactions do not change with the environment, the coupling vector is the same in both and
+only the intercept differs: $h_E(\mathbf x) = g_E - \mathbf a\cdot\mathbf x$ with
+$g_E = 1\pm\varepsilon u_i$. The two break-even surfaces are therefore **parallel hyperplanes**, and
+the plane splits into three bands — the invader grows in both environments, in the favourable one
+only, or in neither — with the gain region of one environment always containing the other's. Getting
+rescued means spending the favourable environment's share of the cycle inside the middle band.
+
+A species is tested only if the other $N-1$ coexist in both environments **and** it is a loser in
+both, $h_1<0$ and $h_2<0$ at their respective resident states. The second condition is a
+*selection*, not a tuning: nothing is adjusted to make a species doomed, so there is no "how doomed
+is it" parameter, but the depth of doom is uncontrolled and most selected species are deeply rather
+than marginally doomed.
+
+## 4. Three exact identities
+
+These are specific to this ensemble and are what remove integration from most of the algorithm.
+`python rescue_rates.py audit` verifies all three.
+
+### 4a. One matrix inverse tests all $N$ species
+
+With $B=(M^E)^{-1}$ and $\mathbf x^*=B\mathbf r^E$ (the full $N$-species equilibrium), the
+equilibrium of the sub-community omitting species $i$, and that species' invasion growth rate into
+it, are
+
+$$\mathbf e^{(i)} = \Big(\mathbf x^* - \frac{x^*_i}{B_{ii}}B_{:,i}\Big)_{-i},
+\qquad h_i = \frac{x^*_i}{B_{ii}} .$$
+
+*Proof.* Let $\mathbf z$ have $z_i=0$ and $z_{-i}=\mathbf e^{(i)}$. Then $(M\mathbf z)_j=r_j$ for
+$j\ne i$, so $M\mathbf z = \mathbf r + (\rho-r_i)\mathbf u_i$ with $\rho\equiv(M\mathbf z)_i$.
+Multiplying by $B$ gives $\mathbf z = \mathbf x^* + (\rho-r_i)B_{:,i}$, and $z_i=0$ fixes
+$\rho-r_i=-x^*_i/B_{ii}$. Since $z_i=0$,
+$h_i = r_i-\sum_{j\ne i}M_{ij}z_j = r_i-(M\mathbf z)_i = x^*_i/B_{ii}$. $\square$
+
+One inverse per environment, $O(N^3)$, therefore replaces $N$ separate solves, $O(N^4)$, and tests
+every species of the community. Verified to $5\times10^{-16}$ against direct solves.
+
+Further, $M = D + A$ with $D>0$ diagonal and $A$ antisymmetric, so
+$\mathbf x^{\mathsf T}M\mathbf x = \mathbf x^{\mathsf T}D\mathbf x > 0$. Hence for
+$\mathbf y = B\mathbf u_i$, $B_{ii} = \mathbf y^{\mathsf T}M\mathbf y > 0$ (smallest value measured
+over 4000 communities: $0.066$), and therefore
+
+$$\mathrm{sign}\,h_i = \mathrm{sign}\,x^*_i$$
+
+— a species is a loser in environment $E$ exactly where the full $N$-species equilibrium is negative
+in its coordinate. One consequence constrains the design: if all $N$ coexist then every $h_i>0$ and
+no species is a loser, so an ensemble keeping only communities in which all $N$ survive would
+contain no test cases. The condition must be applied one species at a time.
+
+### 4b. Coexistence is decided exactly by a sign
+
+$M+M^{\mathsf T} = 2\,\mathrm{diag}(r_i/K_i)$, since the antisymmetric part cancels. With
+$V(\mathbf x)=\sum_i(x_i-x^*_i\ln x_i)$ and $\mathbf u = \mathbf x-\mathbf x^*$,
+
+$$\dot V = -\mathbf u^{\mathsf T}M\mathbf u
+        = -\tfrac12\mathbf u^{\mathsf T}(M+M^{\mathsf T})\mathbf u
+        = -\sum_i \frac{r_i}{K_i}u_i^2 < 0 .$$
+
+$V$ is a strict Lyapunov function on the positive orthant, so a positive interior equilibrium is
+**globally** attracting, and when none exists there is no interior attractor at all — some species
+goes extinct. Coexistence is the sign of a linear solve, with no integration and no dependence on a
+starting point.
+
+Audited against integration from three very different starts ($0.01$, $0.1$, $3.0$) at $N=2,4,10$:
+of $802$ cases with a positive equilibrium, $802$ had every species survive and converge to it, and
+$0$ lost a species. The converse is slower to see numerically because extinction is exponential: at
+$N=7$, $326$ of $334$ non-positive cases had lost a species by $t=400$, and $333$ of $334$ by
+$t=4000$.
+
+### 4c. The infinitely fast limit is algebraic
+
+In the limit $T\to0$ the residents feel only the time-averaged equations: the same model with $M^E$
+and $r^E$ replaced by $p(\cdot)^1+(1-p)(\cdot)^2$. That averaged system has the *same* antisymmetric
+off-diagonal part and a positive diagonal, so 4b applies to it: its equilibrium
+$\bar{\mathbf x}(p)=\bar M(p)^{-1}\bar{\mathbf r}(p)$ is globally attracting whenever positive, and
+
+$$\Phi(p) = p\,h_1(\bar{\mathbf x}(p)) + (1-p)\,h_2(\bar{\mathbf x}(p))$$
+
+exactly — one linear solve instead of tens of thousands of integration steps. Audited:
+$|\Phi_{\text{algebraic}}-\Phi_{\text{integrated}}|\le 8.6\times10^{-14}$ at $N=2$ and
+$3.0\times10^{-5}$ at $N=10$, the residual being the integration's error.
+
+## 5. The algorithm, step by step
+
+Constants, in full:
+
+| symbol | code | value | what it is |
 |---|---|---|---|
-| $0.25$ | $1.7$ | $0.3$–$0.7\%$ | $\approx0$ |
-| $0.5$ | $3$ | $3$–$7\%$ | $0.02$–$0.07\%$ |
-| $0.75$ | $7$ | $13$–$19\%$ | $0.05$–$0.23\%$ |
-| $0.9$ | $19$ | $25$–$29\%$ | $0.05$–$0.40\%$ |
+| $s$ | `S_INT` | $1.0$ | interaction strength |
+| $\varepsilon$ | `EPS` | $0.75$ | environmental contrast |
+| $\Delta t$ | `DT` | $0.005$ | RK4 step ceiling |
+| $\theta$ | `MARGIN` | $3\times10^{-3}$ | decision margin, on $\lambda$ only |
+| — | `POS` | $10^{-9}$ | what counts as a positive abundance |
+| — | `NP_FAST`, `GOLD_IT` | $201$, $60$ | duty-cycle grid for $\Phi$, then golden-section iterations |
+| $p$, $T$ | `PS_FIN`, `TS_FIN` | $9\times13$ | finite-rate grid, $p\in[0.1,0.9]$, $T\in[0.05,40]$ geometric |
+| — | `REFINE_GAP` | $0.1$ | band around $\theta$ within which $\lambda$ is refined |
+| — | `CONV` | $10^{-10}$ | relative convergence of the period map |
+| — | `BURN`, `MEAS`, `PERIODS` | $150$, $80$, $20$ | fallback caps for a protocol that does not converge |
+| — | `TMULT` | $1$ | multiplier on those caps (audit knob) |
+| — | `block`, `want` | $10^5$, $600$ | draws screened per call, candidates gathered per visit |
 
-$\varepsilon=0.75$ is used as the default: strong enough that both quantities are measurable, a
-factor-$7$ swing (comparable to the solved two-species example, $\times4$ in $r$ and $\times2$ in
-$K$), and far enough from the singular limit $\varepsilon\to1$ where the carrying capacity in one
-environment goes to zero. The choice is a choice, and the table above is the evidence for it.
+**1. Screen (two inverses per community).** Compute $B^E$ and $\mathbf x^{*E}$ for $E=1,2$. For each
+species $i$: if any component of $\mathbf e^{(i),E}$ is $\le10^{-9}$ in either environment, the
+others do not coexist — discard. Else if $h^E_i\ge0$ for either $E$, it is not a loser in both —
+discard. Otherwise it is a test case.
 
-**Units.** The mean of $r$ is $1$, which sets the unit of time; the mean of $K$ is $1$, which sets
-the unit of population. So $s$ and $\varepsilon$ really are the only numbers in the model.
+**2. The fast limit and the rescue function (algebraic).** Evaluate $\Phi(p)$ and
+$R(\bar{\mathbf x}(p))$ on $201$ duty cycles spanning $(0,1)$, dropping any $p$ whose
+$\bar{\mathbf x}$ has a non-positive component. Then golden-section refine **every local maximum**
+of $\Phi$, not merely the best grid point, to $10^{-13}$ in $p$. Record $\Phi_{\max}$ and $\max R$.
 
-**Checkpoint files carry the parameters** (`rescue_raw_communities_s1_eps0.5.tsv`), so runs with
-different settings are never pooled by accident, and the $\varepsilon$-scan gets one file per
-$\varepsilon$ for free.
+**3. Finite rate (the only integration).** For each of the $13\times9=117$ protocols $(T,p)$:
 
-**No species is special.** All $N$ are drawn from the same distribution. The species whose
-survival we test is simply species $N$; the other $N-1$ are the "residents". In particular the
-tested species' couplings carry the same $1/\sqrt N$ scaling as everyone's — an earlier version of
-this scan did not do that, and the resulting mismatch by itself manufactured a trend with $N$.
+* Dwells $s_1=pT$, $s_2=(1-p)T$; substeps $n_k=\max(1,\lfloor s_k/\min(\Delta t, s_k/32)\rfloor)$,
+  so each dwell gets at least $32$ steps *and* a step $\le0.005$, computed separately per dwell.
+* Start at $\tfrac12(\mathbf e^{(i),1}+\mathbf e^{(i),2})$ and run whole periods until the period map
+  stops moving, $\|\mathbf x(t+T)-\mathbf x(t)\|\le10^{-10}\|\mathbf x(t+T)\|$, capped at
+  $\max(150,20T)\cdot$`TMULT`.
+* Once converged, average $h$ over **one period** — then the exact cycle average. If the cap was hit
+  without converging, fall back to averaging over $\max(80,20T)$ time units.
+* Reject the protocol if the final state has any $x_i<10^{-12}$, $x_i>10^6$, or NaN. Rejected
+  protocols are dropped from the maximum while the tested species stays in the denominator; if all
+  are dropped it scores as not saved.
 
-## 3. The question asked of each community
+Then refine the best $(T,p)$ by coordinate-wise golden section in $\log T$ and in $p$, 5 alternating
+sweeps with shrinking spans. Finally $\lambda_{\max}\leftarrow\max(\lambda_{\max},\Phi_{\max})$,
+since the fast limit is itself a protocol.
 
-Set $x_N=0$ and let the other $N-1$ species run. The tested species' growth rate while it is still
-rare is what is left of its equation when its own population is negligible:
+Two exact short-cuts skip work that cannot change an answer. If $\Phi_{\max}>\theta$ the species is
+already saved and not finite-rate-only, so the protocol scan is skipped entirely (worth $14.5\%$ of
+cases). And since refinement can only raise $\lambda$, it is skipped when
+$\max(\lambda_{\text{grid}},\Phi_{\max})$ is above $\theta$ (verdict settled) or below
+$\theta-0.1$ (unreachable). The $0.1$ is a calibrated choice, not a proof: the largest refinement
+gains measured are $3.7\times10^{-4}$, $5.5\times10^{-3}$ and $7.5\times10^{-3}$ at $N=2,6,10$, and
+refinement changed $0.000\%$ of verdicts at all three.
 
-$$h_E(\mathbf x) \;=\; r_N^E - \sum_{j\neq N} A_{Nj}\,x_j$$
+**4. The probabilities.**
 
-(its own self-limitation term vanishes with $x_N$). If the residents follow some trajectory
-$\mathbf x(t)$ under a switching protocol, the tested species' long-run growth rate is the time
-average
+$$Q_1 = P\big(\Phi_{\max}>0 \ \text{ or }\ \lambda_{\max}>\theta\big), \qquad
+  Q_2 = P\big(\lambda_{\max}>\theta \ \text{ and }\ \Phi_{\max}\le0\big).$$
 
-$$\lambda \;=\; \frac1T\int_0^T h_{E(t)}\big(\mathbf x(t)\big)\,dt .$$
+The margin applies to $\lambda$ but **not** to $\Phi$: $\Phi$ is algebraic and exact, so a margin on
+it guards against nothing, while $\lambda$ is integrated and needs one. Applying $\theta$ to both
+counts every case with $0<\Phi_{\max}\le\theta$ as finite-rate-only when the fast limit has already
+saved it — that was $16\%$ of all such events ($56$ of $352$), and all three that appeared at $N=2$,
+each with $\Phi_{\max}$ between $2.91$ and $2.99\times10^{-3}$ and an excess of order $10^{-4}$.
 
-This is exact for the question "can it grow back from nothing?" — it is the Floquet exponent
-across the extinction boundary. $\lambda>0$ means it invades; $\lambda<0$ means it dies out.
+Errors are a **bootstrap over communities**, not over tested species: several species of one
+community are tested, so the tests are not independent and a binomial bar would be too narrow.
 
-## 4. Which communities are used
+A third quantity is recorded for comparison: $P(\lambda_{\max}-\Phi_{\max}>\theta)$, "finite rate is
+merely *better*". It is much larger than $Q_2$ — in nearly all of those cases finite rate only makes
+an already-negative growth rate less negative — and conflating the two overstates the effect badly.
+It is exactly zero at $N=2$, as the theorem requires, and is a mild lower bound elsewhere because
+$\lambda$ is left at its grid value wherever refinement was skipped.
 
-A drawn community is used only if **both** of the following hold.
+**5. Counts per community.**
 
-1. **The residents coexist in both environments.** Starting every resident at $x_i=0.1$, run
-   $250$ time units (times `TMULT`, see §7) in environment 1 and check that all $N-1$ are still
-   above $10^{-9}$ and below $10^{6}$; then the same for environment 2.
-2. **The tested species is a loser in both.** Its growth rate at each environment's resident state
-   is negative: $h_1<0$ and $h_2<0$.
+$$\mathbb E[\text{doomed}] = N\cdot P(\text{loser}\mid\text{testable}), \qquad
+  \mathbb E[\text{saved}] = \mathbb E[\text{doomed}]\cdot Q_1 .$$
 
-Condition 2 is a **selection**, not a tuning: nothing is adjusted to make the species doomed, so
-there is no "how doomed is it" parameter. The price is that the depth of doom is uncontrolled, and
-most selected species are deeply rather than marginally doomed.
+$Q_1$ is a fraction of doomed species, so it can fall while the number saved rises.
 
-**The algebraic screen.** Testing conditions 1 and 2 by integration for every draw is far too slow
-at large $N$, so a cheap screen runs first. For these equations a positive interior equilibrium is
-necessary for the residents to coexist, and it is obtained by one linear solve per environment:
-$M^E\mathbf x = \mathbf r^E$ restricted to the $N-1$ residents. If either solution has a
-non-positive entry, or if $h_E$ evaluated there is non-negative in either environment, the draw is
-discarded — two linear solves instead of two $250$-time-unit runs. Candidates that pass are then
-integrated exactly as described above, so the acceptance criterion is unchanged.
+**6. Sampling and checkpointing.** Round-robin over $N$, revisiting dimensions below target until the
+deadline, with an adaptive time slice $\min(150,\max(10,(\text{deadline}-\text{now})/\#\text{todo}))$
+seconds. Screening runs $10^5$ draws at a time in a numba `prange` loop; seeds are
+$\texttt{seed0}+7919k$ with $\texttt{seed0}=1000003N+7(\texttt{base}+\texttt{drawn})+11$, `base` read
+back from the checkpoint, so restarts extend the sample rather than repeat it. Candidates are
+evaluated in one balanced parallel pass, capped at $5000$ per visit so no single $N$ monopolises the
+budget. Screening and evaluation are split because mixing microsecond rejections with second-long
+protocol scans in one parallel loop leaves almost every core idle.
 
-This screen is empirically lossless: of the candidates that passed it, the subsequent integration
-rejected 1 or 2 per few thousand (e.g. $3275$ candidates and $3274$ accepted at $N=5$). That is
-expected — an interaction matrix with a positive diagonal and an antisymmetric off-diagonal part
-has a globally attracting equilibrium whenever that equilibrium is positive — but it is worth
-stating that the screen could in principle discard communities whose residents coexist on a cycle
-rather than at a fixed point, and that such communities are therefore absent from the ensemble.
+Each accepted test case appends one line — $N$, community seed, species index, $\Phi_{\max}$,
+$\lambda_{\max}$, $\max R$, and whether the protocol scan ran — to
+`outputs/rescue_raw_allspecies_s1_eps0.75.tsv`, flushed immediately. Keeping the seed and index
+means any system is exactly reconstructible and the figures can be redrawn or re-thresholded without
+re-running anything. Parameters are in the filename so different ensembles cannot be pooled.
 
-**Rejection rates.** The fraction of draws whose residents coexist falls roughly geometrically,
-by about $\times0.72$ per species added: $100\%$ at $N=2$, $49\%$ at $N=4$, $13\%$ at $N=8$,
-$1.9\%$ at $N=14$, $0.26\%$ at $N=20$. Of those viable communities, the tested species is a
-loser in both environments $2.2\%$ of the time at $N=2$ and $3.5$–$5.1\%$ from $N=3$ up. In total
-$8.6\times10^7$ communities were drawn to obtain $67\,769$ usable ones — at least $3000$ at every
-$N$ from $2$ to $20$, at a cost of $\approx7400$ draws per usable community at $N=20$.
+## 6. The rescue function in $N$ dimensions
 
-## 5. The two protocols
+$$R(\vec x) = \frac{\partial_y G_1(\vec x,0)}{\lvert F_1(\vec x,0)\rvert}
+            + \frac{\partial_y G_2(\vec x,0)}{\lvert F_2(\vec x,0)\rvert}
+          = \frac{h_1(\vec x)}{\lvert F_1(\vec x)\rvert} + \frac{h_2(\vec x)}{\lvert F_2(\vec x)\rvert},$$
 
-Alternation holds environment 1 for a fraction $p$ of each period $T$, then environment 2 for the
-rest, and repeats. Two families are compared.
+since the tested species obeys $\dot y = G_E = y\,h_E(\vec x)$, so $\partial_yG_E|_{y=0}=h_E$. It is
+defined on the **tug-of-war set** $\mathcal C$, the points where $F_1$ and $F_2$ are antiparallel so
+that alternating can hold the residents still.
 
-**Infinitely fast alternation.** In the limit $T\to0$ the residents cannot follow the flicker and
-feel only the time-averaged equations, i.e. the same model with $M^E$ and $r^E$ each replaced by
-$p\,(\cdot)^1+(1-p)(\cdot)^2$. That averaged system is integrated for $250$ time units from the
-midpoint $\tfrac12(\mathbf x^*_1+\mathbf x^*_2)$ of the two fixed-environment states, and then
-$h$ (also blended $p:1-p$) is averaged over the next $80$ time units. This is done for $11$ duty
-cycles $p=0.05,0.14,\dots,0.95$, and
+For this model $\mathcal C$ is exactly the curve of averaged equilibria $\bar{\mathbf x}(p)$: by
+construction $pF_1(\bar{\mathbf x})+(1-p)F_2(\bar{\mathbf x})=0$, which is antiparallelism, and
+taking norms gives $p=|F_2|/(|F_1|+|F_2|)$ — verified to $10^{-12}$. Substituting,
 
-$$\Phi_{\max} = \max_p \Phi(p)$$
+$$\Phi(p) = \frac{\lvert F_1\rvert\lvert F_2\rvert}{\lvert F_1\rvert+\lvert F_2\rvert}\,
+            R\big(\bar{\mathbf x}(p)\big),$$
 
-is recorded. Integrating rather than solving algebraically means that if the averaged system ends
-on a cycle instead of a point, the average around that cycle is used — which is the correct
-generalisation.
+a strictly positive multiple, verified to $8.9\times10^{-16}$. So $\mathrm{sign}\,\Phi(p) =
+\mathrm{sign}\,R(\bar{\mathbf x}(p))$ pointwise and $\max_p\Phi>0 \iff \max_{\mathcal C}R>0$: **$R$
+decides the infinitely-fast question exactly.** Zero sign disagreements in $900$ audited cases.
 
-**Finite rate.** For each of $11$ periods $T$ spaced logarithmically from $0.05$ to $40$ crossed
-with $9$ duty cycles $p=0.1,0.2,\dots,0.9$ — $99$ protocols in all — the residents are run from
-the same midpoint start, a transient is discarded, and $h$ is averaged over a measurement window,
-weighting each moment by the environment then acting. Both windows are
-$\max(150,\,20T)$ and $\max(80,\,20T)$ time units: long enough in absolute time *and* at least
-$20$ periods, so that the longest periods are not averaged over two cycles. The best is recorded:
+Both $\Phi_{\max}$ and $\max R$ are computed and stored separately for every tested species, so the
+identity is checked on every system rather than assumed. In the figures this means the
+"predicted by $R$" curve and the "saved by alternating" curve differ by $Q_2$ **by identity**, not
+by agreement: it demonstrates the mechanism and catches coding errors, but is not independent
+evidence that $R$ works. What *is* independent is that $R$'s prediction is reachable — the parked
+state has to be an attractor, which 4b guarantees here and would not in an ensemble with general
+interactions.
 
-$$\lambda_{\max} = \max_{T,p} \lambda(T,p).$$
+## 7. Results
 
-Since the fast limit is itself a protocol, $\lambda_{\max}$ is finally replaced by
-$\max(\lambda_{\max},\Phi_{\max})$ so that the nesting is respected exactly.
+At $\varepsilon=0.75$: $Q_1$ falls from $20.7\%$ at $N=2$ to $\approx12.5\%$ by $N=8$ and then
+plateaus to $N=20$. $Q_2$ rises roughly linearly, from $0$ at $N=2$ to $0.33\%$ at $N=20$: a
+weighted fit gives a slope of $0.016\pm0.002$ percentage points per species ($z=9.7$), and a
+constant $Q_2$ is rejected ($\chi^2=113$ on $17$ degrees of freedom). The fraction of species whose
+complement coexists falls by about $\times0.72$ per species added — $100\%$ at $N=2$, $13\%$ at
+$N=8$, $0.27\%$ at $N=20$ — while of those, $2.2\%$ ($N=2$) to $5.1\%$ are losers in both. The
+number of doomed species per community rises from $0.044$ to $1.007$, and the number switching saves
+from $0.009$ to $0.127$.
 
-**The two probabilities.** With a decision margin $\theta = 3\times10^{-3}$,
+**The $N=2$ calibration.** The theorem forbids any finite-rate-only rescue there. The algorithm
+returns $0$ events in $115\,005$ tested species, bounding $Q_2$ below $0.0026\%$; at the $N=20$ rate
+of $0.33\%$ that same sample would have produced about $380$. The largest excess
+$\lambda_{\max}-\Phi_{\max}$ seen at $N=2$ is $4.9\times10^{-4}$, pure RK4 residue and six times
+under $\theta$ — that is the false-positive floor of the whole pipeline. The zero holds at all four
+contrasts, as does the "merely better" figure.
 
-$$Q_1 = P\big(\lambda_{\max} > \theta\big), \qquad
-Q_2 = P\big(\lambda_{\max} > \theta \ \text{and}\ \Phi_{\max} \le \theta\big),$$
+**Which species is tested does not matter.** Comparing the last species of each community against
+all the others gives $-0.25\pm0.24$ percentage points at $N=2$ (on $115\,005$ tests, $z=-1.07$) and
+is consistent with zero at every other $N$; the largest deviation anywhere is $2.1\sigma$, which for
+$19$ comparisons is unremarkable. `python rescue_rates.py indexcheck` reproduces the table.
 
-both over the usable communities. A third quantity is also recorded for comparison,
-$P(\lambda_{\max}-\Phi_{\max}>\theta)$ — "finite rate is merely *better*". It is $6\%$ at $N=3$
-rising to $13\%$ at $N=20$, i.e. $40$–$90$ times larger than $Q_2$, because in almost all of those
-cases finite rate only makes an already-negative growth rate less negative. Conflating the two is
-easy and would overstate the effect by nearly two orders of magnitude.
+## 8. Approximations and choices
 
-## 6. From fractions to numbers of species
+**Exact:** the growth-rate formula of §3; the nesting $\lambda_{\max}\ge\Phi_{\max}$; coexistence
+and the fixed-environment states (4b); the sub-community equilibria and invasion rates (4a); the
+fast-switching limit and the identity $\Phi=\kappa R$ (4c, §6).
 
-$Q_1$ is a fraction of doomed species, so it can fall while the *number* of species saved rises.
-Because all $N$ species are drawn from the same distribution, testing one is equivalent to testing
-any, and the expected count per community follows from the per-species probabilities:
+**Approximate:**
 
-$$\mathbb{E}[\text{doomed in both}] = N\cdot P(\text{loser}\mid\text{viable}), \qquad
-\mathbb{E}[\text{saved}] = N\cdot P(\text{loser}\mid\text{viable})\cdot Q_1 ,$$
+* **The finite-rate optimum is gridded** — $13\times9$ protocols with $T\in[0.05,40]$, plus local
+  refinement that can walk outside that bracket but does not start outside it. This is the only
+  quantity that is not exact. Underestimating $\lambda_{\max}$ pushes $Q_1$ and $Q_2$ *down*, so it
+  can hide finite-rate rescues but never invent them.
+* **The refinement skip** (§5) is exact on one side and calibrated on the other.
+* **The decision margin** $\theta=3\times10^{-3}$ discards effects smaller than the accuracy of the
+  time averages; genuine but tiny rescues count as failures.
+* **One initial condition per protocol**, the midpoint of the two fixed-environment states. If a
+  switched system has several attracting cycles, only the one reached from there is seen. In a fixed
+  environment this cannot happen, by 4b.
+* **Fixed-step RK4**, populations clamped at $10^{-300}$. Verified rather than argued: $0.00\%$ of
+  verdicts change at `TMULT` $=1,2,4$ or with the step size halved.
 
-both conditioned on the community being viable. These are expectations reconstructed from one
-tested species per community, not a direct count over all $N$ — that is the one place where the
-exchangeability of the species is used quantitatively.
+**Modelling choices** that a different choice would change:
 
-## 7. Numerical settings
+* **Every species can grow alone** ($r>0$ always), so a doomed species is always one the community
+  *suppresses*, never one that *starves* for lack of prey — the mechanism of the solved two-species
+  model is absent from this ensemble. Covering it needs self-limitation as its own coefficient,
+  $\dot x = x(g-cx-\sum Ax)$, so that $g$ can be negative while $c>0$ still caps the population.
+  A known gap, deliberately left open.
+* **The two environments are exact mirror images**, not independent draws.
+* **Interactions are identical in both environments**, so the matrices differ only through the
+  diagonal $r/K$. Their antisymmetry is also what supplies the Lyapunov function of 4b, so this
+  choice buys the exactness of the coexistence test; an ensemble with general interactions would
+  need that test back in integrated form.
+* **Interactions are purely exploitative and zero-mean** — no net competition, no mutualism.
+* **The environment is a deterministic square wave**; random switching is not tested.
+* **The tested species is infinitely rare.** Exact for whether it can invade, silent about the
+  community it would form afterwards.
+* **The $\varepsilon$-scan uses paired communities**: the seed formula ignores $\varepsilon$, so at a
+  given $N$ and draw index the interaction matrix and the $u_i,v_i$ are the same across
+  $\varepsilon$. Common random numbers sharpen the comparison, but the four curves are not
+  independent samples.
 
-* Fixed-step RK4. Step $\min(0.005,\ \text{dwell}/32)$, computed separately for each of the two
-  dwells so that a lopsided duty cycle does not force tiny steps through the long half.
-* Every integration window is multiplied by a factor `TMULT`, following the convention in
-  `generalizedLV/scripts/simulate_generic_ode.cpp`: going $1\to2\to4$ must change the answer by
-  less than the counting error. `python rescue_rates.py audit` reports, per $N$, the distance
-  between the settled state and the algebraic equilibrium, the distribution of the smallest
-  equilibrium abundance, and $Q_1,Q_2$ plus the fraction of *individual* verdicts that change at
-  `TMULT` $=1,2,4$.
-* Switching windows are also floored at $20$ periods (see §5), so slow protocols are averaged over
-  many cycles rather than two.
-* Populations are clamped at $10^{-300}$ to avoid underflow. A protocol run is discarded if any
-  resident exceeds $10^{6}$, becomes NaN, or falls below $10^{-12}$ ($10^{-9}$ in the
-  fixed-environment runs).
-* Every measurement is an average over a trajectory, never an eigenvalue, so resident limit cycles
-  and chaos are handled the same way as fixed points.
-* One line per usable community (its $\Phi_{\max}$ and $\lambda_{\max}$) is appended to
-  `outputs/rescue_raw_communities_s1_eps0.75.tsv` and flushed, with draw counts in
-  `rescue_draws_*.tsv`. The parameters are in the filename so that different ensembles cannot be
-  averaged together by accident. Re-running the script adds systems to what is on disk rather than
-  starting over.
-* Work is split into a cheap screening pass over many draws and a separate pass that fully
-  evaluates only the candidates, because mixing microsecond rejections and second-long protocol
-  scans in one parallel loop leaves almost every core idle.
+**What limits interpretation most:** feasibility rejection. The fraction of species whose complement
+coexists falls steeply with $N$, so the large-$N$ points describe an increasingly special slice of
+random communities. Testing all $N$ species recovers a factor of $N$ in statistics but does not
+change which communities are in the ensemble. This is a known pathology of random Lotka–Volterra
+systems rather than anything to do with switching.
 
-## 8. Approximations, choices and shortcuts — stated plainly
+## 9. Files
 
-Things that are **exact**: the growth-rate formula of §3 (it is a Floquet exponent, not a
-linear-response approximation); the nesting $\lambda_{\max}\ge\Phi_{\max}$; and the $N=2$ result,
-which reproduces the analytically solved case.
+```
+scripts/rescue_rates.py          the measurement; modes run / audit / epsscan / epsplot / plot / indexcheck
+scripts/plot_high_dimensional_phenomena.py   the ensemble, and one community of it in detail
+scripts/plot_candidates.py       every finite-rate-only community found, for picking an example
+scripts/plot_rescue_stack.py     rescue_rates_stack: Q1 and Q2 stacked, shared axis
+outputs/rescue_raw_allspecies_s1_eps*.tsv    one row per tested species
+outputs/rescue_rates_allspecies_s1_eps*.tsv  the summary tables
+```
 
-Things that are **approximations of the intended quantity**, all of which push $Q_1$ and $Q_2$
-*down*, so the reported values are lower bounds:
-
-* **The protocol grid is finite.** $11$ duty cycles for the fast limit, $99$ protocols for finite
-  rate, with periods only between $0.05$ and $40$. Both maxima are therefore underestimates. The
-  fast side is sampled less densely than in the linear-field control, where it is optimised
-  properly.
-* **The decision margin** $3\times10^{-3}$ discards effects smaller than the accuracy of the time
-  averages. Genuine but tiny rescues are counted as failures.
-* **One initial condition.** Every protocol starts from the midpoint of the two fixed-environment
-  states. If a switched system has several attractors, only the one reached from there is sampled.
-
-Things that are **modelling choices**, which a different choice would change:
-
-* **The two environments are mirror images.** The same $u_i,v_i$ enter with opposite signs,
-  so a species favoured in one environment is disfavoured in the other by construction. They are
-  not two independent draws.
-* **Interactions do not change with the environment**; only $r$ and $K$ do. The interaction matrix
-  still differs between environments through its diagonal $r/K$, which is what keeps $Q_2$ from
-  being identically zero. A spot check with the interaction strengths also swinging changed $Q_2$
-  by less than $1\%$, but this was not scanned systematically.
-* **Every species can grow on its own** ($r>0$ always). So a species doomed in both environments is
-  always one that the rest of the community suppresses, never one that starves for lack of prey —
-  which is the mechanism in the solved two-species model. Covering that second kind would need
-  self-limitation written as its own coefficient, $\dot x = x(g-cx-\sum Ax)$, so that $g$ could be
-  negative; the population would still be capped by $c>0$. This is a known gap, deliberately left
-  open for now.
-* **$\varepsilon$ matters a lot for $Q_1$** and little for $Q_2$: over $\varepsilon=0.25\to0.9$,
-  $Q_1$ moves from under $1\%$ to about $27\%$ — a factor of $40$ — while $Q_2$ stayed under
-  $0.4\%$ at every contrast tried (§2). This is why it is scanned rather than fixed.
-* **Interactions are purely exploitative and zero-mean** (antisymmetric pairs). There is no net
-  competition, and no mutualism.
-* **The environment is a deterministic square wave** with two states in a fixed order. Random
-  switching is not tested here.
-* **The tested species is treated as infinitely rare.** This is exact for whether it can get back
-  in, and says nothing about the community it would form afterwards.
-
-The one that limits interpretation most:
-
-* **Feasibility rejection.** Only communities whose residents coexist in both environments are
-  used, and that becomes very rare as species are added — $0.26\%$ of draws at $N=20$. The
-  large-$N$ points therefore describe an increasingly special slice of random communities. This is
-  a known pathology of random Lotka–Volterra systems rather than anything to do with switching,
-  and the conditional quantities of §6 are unaffected by it (they are conditioned on viability),
-  but the communities themselves get less typical as $N$ grows. Reaching much beyond $N\approx22$
-  would require *constructing* feasible communities rather than rejecting infeasible ones, which
-  would change the ensemble.
+A second, knob-free ensemble of switched linear fields (`clean_dimscan.py`) is run through the same
+measurement as a control; it is described in [`readme.md`](readme.md) under Model B.

@@ -323,7 +323,19 @@ scripts/plot_clean.py               Model B figure and tables
 scripts/minimal_ecosystem.py        the minimal three-species example + all checks
 scripts/minimal_ecosystem_signflip.py   the two-sided variant
 scripts/minimal_3species.py         the linear ancestor (superseded)
+
+scripts/rescue_rates.py             Q1 / Q2 / the rescue function vs N  (supersedes Model A)
+scripts/plot_high_dimensional_phenomena.py   the four-panel summary figure
+scripts/plot_rescue_stack.py        Q1 and Q2 stacked on a shared axis
+scripts/plot_candidates.py          finite-rate-only communities, for picking an example
+rescue_rates.md                     model, algorithm, results, caveats
 ```
+
+`rescue_rates.py` replaces the Model A scan above: same question, but every species of every
+community is tested, coexistence and the fast-switching limit are computed exactly rather than
+integrated, and the high-dimensional rescue function $R(\vec x)$ is measured alongside. **The Model
+A sections below predate it and its numbers are superseded by**
+[`rescue_rates.md`](rescue_rates.md).
 
 ```bash
 g++ -O3 -march=native -fopenmp -o scripts/simulate_dimscan scripts/simulate_dimscan.cpp
